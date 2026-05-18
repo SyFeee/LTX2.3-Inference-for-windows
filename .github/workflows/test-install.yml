@@ -1,0 +1,162 @@
+name: Windows install smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-install:
+    name: install.js dry-run on windows-latest (no GPU)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: pwsh
+
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_SYMLINKS_WARNING: "1"
+      HF_HUB_ENABLE_HF_TRANSFER: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_NO_INPUT: "1"
+
+    steps:
+      - name: Checkout Pinokio app scaffold
+        uses: actions/checkout@v4
+
+      - name: Set up Node (for JS syntax checks)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax-check Pinokio scripts
+        run: |
+          Get-ChildItem -Filter *.js | ForEach-Object {
+            Write-Host "node --check $($_.Name)"
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Syntax error in $($_.Name)" }
+          }
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Long-paths preflight (mirror install.js step 1)
+        run: |
+          $out = reg query "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled 2>$null
+          Write-Host $out
+          if ($out -match "0x0") {
+            Write-Warning "LongPathsEnabled = 0. install.js would notify the user here."
+          } else {
+            Write-Host "Long paths OK on this runner."
+          }
+
+      - name: Clone LTX-2
+        run: git clone --depth 1 https://github.com/Lightricks/LTX-2.git app
+
+      - name: Inspect LTX-2 pyproject (debug aid for extras)
+        run: |
+          if (Test-Path app/pyproject.toml) {
+            Write-Host "--- pyproject.toml head ---"
+            Get-Content app/pyproject.toml -Head 80
+            Write-Host "--- extras detected ---"
+            Select-String -Path app/pyproject.toml -Pattern '\[project\.optional-dependencies\]|\[tool\.uv\.dev-dependencies\]' -Context 0,20 | Out-String | Write-Host
+          } else {
+            Write-Warning "app/pyproject.toml not found — upstream may have restructured. Check the LTX-2 repo layout."
+          }
+
+      - name: Create venv (mirror install.js step 2)
+        working-directory: app
+        run: python -m venv env
+
+      - name: Upgrade pip and install uv (mirror install.js step 3)
+        working-directory: app
+        run: |
+          .\env\Scripts\python.exe -m pip install --upgrade pip uv
+          if ($LASTEXITCODE -ne 0) { throw "pip/uv install failed" }
+
+      - name: Install CPU torch (no GPU on runner — torch.js fallback branch)
+        working-directory: app
+        run: |
+          .\env\Scripts\python.exe -m pip install torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1
+          if ($LASTEXITCODE -ne 0) { throw "torch install failed" }
+
+      - name: uv pip install with --extra inference (mirror install.js main deps)
+        working-directory: app
+        continue-on-error: true
+        id: uv_extra
+        run: .\env\Scripts\uv.exe pip install -r pyproject.toml --extra inference
+
+      - name: Fallback — uv pip sync (mirror install.js on:/error/i handler)
+        if: steps.uv_extra.outcome == 'failure'
+        working-directory: app
+        run: |
+          Write-Host "Primary install failed; falling back to uv pip sync"
+          .\env\Scripts\uv.exe pip sync pyproject.toml
+          if ($LASTEXITCODE -ne 0) { throw "uv pip sync also failed — pyproject incompatible" }
+
+      - name: Optional deps — xformers (expected to be skipped, no GPU)
+        working-directory: app
+        continue-on-error: true
+        run: |
+          Write-Host "install.js gates this on gpu === 'nvidia' && vram >= 16; runner has no GPU so skipping in real flow."
+          Write-Host "Smoke-testing the install command itself anyway."
+          .\env\Scripts\python.exe -m pip install xformers --index-url https://download.pytorch.org/whl/cu124
+
+      - name: Optional deps — flash-attn (expected to fail on Windows; must not break build)
+        working-directory: app
+        continue-on-error: true
+        run: .\env\Scripts\python.exe -m pip install flash-attn --no-build-isolation
+
+      - name: User-facing deps (mirror install.js gradio step)
+        working-directory: app
+        run: |
+          .\env\Scripts\python.exe -m pip install "gradio>=4.44" "huggingface_hub[hf_transfer]>=0.25" "safetensors>=0.4.5" "accelerate>=0.34"
+          if ($LASTEXITCODE -ne 0) { throw "gradio/hf install failed" }
+
+      - name: Run detect_gpu.py (mirror install.js step)
+        working-directory: app
+        run: |
+          ..\env\Scripts\python.exe ..\detect_gpu.py
+          if (-not (Test-Path config.json)) { throw "config.json was not written" }
+          $cfg = Get-Content config.json | ConvertFrom-Json
+          Write-Host "Detected: gpu=$($cfg.gpu) vram=$($cfg.vram_gb) offload=$($cfg.offload) dtype=$($cfg.dtype)"
+          if ($cfg.gpu -ne "cpu") { throw "Expected gpu=cpu on the runner, got $($cfg.gpu)" }
+          if ($cfg.offload -ne "full") { throw "Expected offload=full on CPU, got $($cfg.offload)" }
+
+      - name: Copy app.py into LTX-2 dir (mirror install.js fs.copy)
+        run: Copy-Item app.py app\app.py -Force
+
+      - name: Import-check app.py (no inference — just confirm it loads)
+        working-directory: app
+        run: |
+          .\env\Scripts\python.exe -c "import ast; ast.parse(open('app.py', encoding='utf-8').read()); print('app.py parses OK')"
+          .\env\Scripts\python.exe -c "import importlib.util, sys; spec = importlib.util.spec_from_file_location('app', 'app.py'); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); print('app.py imports OK — Gradio UI built')"
+
+      - name: Final inventory
+        working-directory: app
+        run: |
+          Write-Host "--- venv site-packages (top 30) ---"
+          Get-ChildItem env\Lib\site-packages -Directory | Select-Object -First 30 -ExpandProperty Name
+          Write-Host "--- config.json ---"
+          Get-Content config.json
+          Write-Host "--- key files ---"
+          @("app.py", "config.json", "env\Scripts\python.exe", "env\Scripts\Activate.ps1") | ForEach-Object {
+            $exists = Test-Path $_
+            Write-Host ("{0}  {1}" -f $(if ($exists) { "OK" } else { "MISSING" }), $_)
+          }
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics
+          path: |
+            app/config.json
+            app/pyproject.toml
+            app/env/pyvenv.cfg
+          if-no-files-found: ignore

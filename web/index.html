@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Window-Ltx — LTX-2.3</title>
+  <link rel="stylesheet" href="/web/style.css" />
+</head>
+<body>
+  <header>
+    <div class="title">Window-Ltx <span class="muted">· LTX-2.3</span></div>
+    <nav>
+      <button class="tab active" data-tab="generate" data-i18n="tab.generate">Generate</button>
+      <button class="tab" data-tab="setup" data-i18n="tab.setup">Setup</button>
+      <button class="tab" data-tab="jobs" data-i18n="tab.jobs">Jobs</button>
+      <button class="tab" data-tab="status" data-i18n="tab.status">Status</button>
+    </nav>
+    <button id="lang-toggle" class="lang-toggle" title="Switch language / 切换语言">EN</button>
+  </header>
+
+  <main>
+    <section id="tab-generate" class="tab-panel active">
+      <h2 data-i18n="generate.title">Generate video</h2>
+      <div id="config-warning" class="warn hidden"></div>
+
+      <form id="generate-form" class="grid">
+        <label class="span2"><span data-i18n="generate.prompt">Prompt</span>
+          <textarea name="prompt" rows="8" required data-i18n-placeholder="generate.prompt_ph"
+                    placeholder="[场景] ... &#10;[角色] ... &#10;[镜头与情节] ... &#10;电影级布光, 35mm 中景, 温暖色调."></textarea>
+        </label>
+
+        <div class="span2">
+          <div class="kf-header">
+            <label style="margin-bottom:0; color:var(--muted); font-size:12px;" data-i18n="refimg.title">Reference images (identity)</label>
+            <button type="button" id="add-refimg" data-i18n="refimg.add">+ Add reference image</button>
+          </div>
+          <div class="keyframe-row-head">
+            <span class="col-file" data-i18n="refimg.col_file">Image file</span>
+            <span class="col-frame" data-i18n="refimg.col_strength" data-i18n-title="refimg.col_strength_tip" title="Identity strength. 1.0 = strong character likeness.">Strength</span>
+            <span class="col-name" data-i18n="refimg.col_name">Name</span>
+            <span class="col-remove"></span>
+          </div>
+          <div id="refimg-list"></div>
+          <small class="muted" data-i18n="refimg.help">Character portraits (PNG/JPG). One per character in the shot. Default strength 1.0.</small>
+        </div>
+
+        <div class="span2">
+          <div class="kf-header">
+            <label style="margin-bottom:0; color:var(--muted); font-size:12px;" data-i18n="refvid.title">Reference videos (continuity)</label>
+            <button type="button" id="add-refvid" data-i18n="refvid.add">+ Add reference video</button>
+          </div>
+          <div class="keyframe-row-head">
+            <span class="col-file" data-i18n="refvid.col_file">Video file</span>
+            <span class="col-frame" data-i18n="refvid.col_strength" data-i18n-title="refvid.col_strength_tip" title="IC-LoRA anchor strength. 0.5 = loose, 0.7 = firm, 1.0 = replay.">Strength</span>
+            <span class="col-name" data-i18n="refvid.col_name">Name</span>
+            <span class="col-remove"></span>
+          </div>
+          <div id="refvid-list"></div>
+          <small class="muted" data-i18n="refvid.help">Short clips for temporal anchoring (chained continuity). Use a 0.5s tail of the prior shot at strength 0.7. Long clips replay the prior scene.</small>
+        </div>
+
+        <div class="span2">
+          <div class="kf-header">
+            <label style="margin-bottom:0; color:var(--muted); font-size:12px;" data-i18n="lora.title">LoRAs (optional)</label>
+            <button type="button" id="add-lora" data-i18n="lora.add">+ Add LoRA</button>
+          </div>
+          <div class="keyframe-row-head">
+            <span class="col-file" data-i18n="lora.col_file">LoRA file (.safetensors)</span>
+            <span class="col-frame" data-i18n="lora.col_strength" data-i18n-title="lora.col_strength_tip" title="Multiplier. 0 = disabled, 1.0 = full.">Strength</span>
+            <span class="col-name" data-i18n="lora.col_name">Name</span>
+            <span class="col-remove"></span>
+          </div>
+          <div id="loras-list"></div>
+          <small class="muted" data-i18n="lora.help">Note: per-shot LoRAs require pipeline rebuild. For now, configure the boot-time LoRA stack via lora_root in Setup. Per-shot LoRAs listed here will be logged and skipped.</small>
+        </div>
+
+        <label><span data-i18n="generate.duration">Duration (s)</span> <input type="number" name="duration_seconds" value="5.0" step="0.5" min="0.5" /></label>
+        <label><span data-i18n="generate.trim_head">Trim head (s)</span> <input type="number" name="trim_head_seconds" value="0.0" step="0.1" min="0" /></label>
+        <label><span data-i18n="generate.motion">Motion intensity</span>
+          <select name="motion_intensity">
+            <option value="static" data-i18n="motion.static">static</option>
+            <option value="slow" data-i18n="motion.slow">slow</option>
+            <option value="medium" selected data-i18n="motion.medium">medium</option>
+            <option value="fast" data-i18n="motion.fast">fast</option>
+          </select>
+        </label>
+        <label><span data-i18n="generate.fps">FPS</span> <input type="number" name="fps" value="24" /></label>
+        <label><span data-i18n="generate.width">Width</span> <input type="number" name="width" value="1280" step="64" /></label>
+        <label><span data-i18n="generate.height">Height</span> <input type="number" name="height" value="704" step="64" /></label>
+        <label><span data-i18n="generate.seed">Seed</span> <input type="number" name="seed" value="42" /></label>
+        <label><span data-i18n="generate.skip_stage_2">Skip Stage 2</span>
+          <select name="skip_stage_2">
+            <option value="false" selected>off (full quality)</option>
+            <option value="true">on (half-res, faster)</option>
+          </select>
+        </label>
+
+        <div class="span2 actions">
+          <button type="submit" class="primary" data-i18n="generate.submit">Generate</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="tab-setup" class="tab-panel">
+      <h2 data-i18n="setup.title">Setup</h2>
+      <p class="muted" data-i18n="setup.intro">
+        Point the app at your LTX-2.3 install. The backend imports LTX-2's Python packages in-process, so no Python venv path is needed — just the directories below.
+      </p>
+
+      <form id="setup-form" class="grid">
+        <label class="span2"><span data-i18n="setup.ltx2_dir">LTX-2 repo directory</span>
+          <input name="ltx2_dir" placeholder="C:\Users\you\Window-Ltx\ltx-2" />
+          <small class="muted" data-i18n="setup.ltx2_dir_help">Folder containing <code>packages/ltx-pipelines/</code> and <code>packages/ltx-core/</code>.</small>
+        </label>
+        <label class="span2"><span data-i18n="setup.checkpoint">Checkpoint path</span>
+          <input name="checkpoint_path" placeholder="C:\models\ltx-2.3-22b-distilled-1.1.safetensors" />
+        </label>
+        <label class="span2"><span data-i18n="setup.upsampler">Spatial upsampler path</span>
+          <input name="upsampler_path" placeholder="C:\models\ltx-2.3-spatial-upscaler-x2-1.1.safetensors" />
+          <small class="muted" data-i18n="setup.upsampler_help">Required for Stage 2 (full quality output). The 2x spatial upsampler from the same release.</small>
+        </label>
+        <label class="span2"><span data-i18n="setup.gemma_root">Gemma text encoder directory</span>
+          <input name="gemma_root" placeholder="C:\models\gemma-3-12b-it" />
+        </label>
+        <label class="span2"><span data-i18n="setup.lora_root">LoRA stack directory (optional)</span>
+          <input name="lora_root" placeholder="C:\loras\sumeng-style-pack" />
+          <small class="muted" data-i18n="setup.lora_root_help">Directory containing <code>.safetensors</code> LoRAs, or a <code>lora-stack.json</code> manifest with explicit strengths.</small>
+        </label>
+        <label><span data-i18n="setup.use_production_loras">Use LoRA stack on boot</span>
+          <select name="use_production_loras">
+            <option value="false" selected>off</option>
+            <option value="true">on</option>
+          </select>
+        </label>
+        <label><span data-i18n="setup.device">Device</span>
+          <select name="device">
+            <option>cuda:0</option><option>cuda:1</option><option>cuda:2</option><option>cuda:3</option><option>cpu</option><option>mps</option>
+          </select>
+        </label>
+        <label><span data-i18n="setup.offload">Offload mode</span>
+          <select name="offload_mode">
+            <option value="none" data-i18n="setup.offload_none">none (≥24GB VRAM)</option>
+            <option value="partial" data-i18n="setup.offload_partial">partial (16–24GB)</option>
+            <option value="full" data-i18n="setup.offload_full">full (&lt;16GB)</option>
+          </select>
+        </label>
+        <label><span data-i18n="setup.hf_home">HF cache (HF_HOME)</span>
+          <input name="hf_home" />
+        </label>
+        <label><span data-i18n="setup.output_dir">Output directory</span>
+          <input name="output_dir" />
+        </label>
+        <label><span data-i18n="setup.uploads_dir">Uploads directory</span>
+          <input name="uploads_dir" />
+        </label>
+        <div class="span2 actions">
+          <button type="submit" class="primary" data-i18n="setup.save">Save settings</button>
+          <button type="button" id="autofill-gpu" data-i18n="setup.autofill">Apply GPU suggestions</button>
+        </div>
+        <div id="setup-status" class="span2"></div>
+      </form>
+    </section>
+
+    <section id="tab-jobs" class="tab-panel">
+      <h2 data-i18n="jobs.title">Jobs</h2>
+      <div id="jobs-list"></div>
+      <div id="job-detail" class="hidden">
+        <h3><span data-i18n="jobs.job">Job</span> <span id="job-detail-id" class="mono"></span> <span id="job-detail-status" class="badge"></span></h3>
+        <video id="job-video" controls class="hidden"></video>
+        <pre id="job-log" class="log"></pre>
+        <div class="actions">
+          <button id="job-cancel" data-i18n="jobs.cancel">Cancel</button>
+          <button id="job-close" data-i18n="jobs.close">Close</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-status" class="tab-panel">
+      <h2 data-i18n="status.title">Status</h2>
+      <pre id="status-json" class="mono"></pre>
+      <button id="refresh-status" data-i18n="status.refresh">Refresh</button>
+    </section>
+  </main>
+
+  <script src="/web/app.js"></script>
+</body>
+</html>

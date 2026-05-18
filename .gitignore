@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Runtime / generated
+outputs/
+uploads/
+hf_cache/
+
+# Pinokio install target (LTX-2 clone + venv created on user's machine)
+app/
+
+# Machine-specific paths — bootstrap regenerates per machine
+settings.json
+
+# Cloned upstream — let install steps pull it fresh
+ltx-2/
+
+# OS
+.DS_Store
+._*
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo

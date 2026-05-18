@@ -1,0 +1,14 @@
+{
+  "ltx2_dir": "C:\\Users\\you\\LTX-2",
+  "python_path": "C:\\Users\\you\\LTX-2\\.venv\\Scripts\\python.exe",
+  "checkpoint_path": "C:\\models\\ltx-2.3-22b-distilled-1.1.safetensors",
+  "text_encoder_path": "C:\\models\\gemma-3-1b-it",
+  "inference_script": "inference.py",
+  "output_dir": "C:\\Users\\you\\Videos\\ltx-output",
+  "uploads_dir": "C:\\Users\\you\\Videos\\ltx-uploads",
+  "hf_home": "C:\\Users\\you\\.cache\\huggingface",
+  "device": "cuda:0",
+  "dtype": "bfloat16",
+  "offload": "none",
+  "extra_args": ""
+}
